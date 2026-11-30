@@ -753,7 +753,28 @@ If you know what you're doing and would like to suppress this warning, use one o
         return this._globalVariables;
     }
 
+    /**
+     * Runs the job. A failure that stops it (a container or workspace the engine could not create, say) is written
+     * under the job's name as well, so a program that shows each job's output on its own shows why the job stopped;
+     * the error still stops the pipeline as before. An AssertionError already names the job.
+     */
     async start (): Promise<void> {
+        try {
+            await this.run();
+        } catch (error) {
+            if (!(error instanceof AssertionError)) this.writeStartError(error);
+            throw error;
+        }
+    }
+
+    private writeStartError (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        for (const line of message.trim().split(/\r?\n/)) {
+            this.writeStreams.stderr(chalk`${this.formattedJobName} {red > ${line}}\n`);
+        }
+    }
+
+    private async run (): Promise<void> {
         if (this.trigger) {
             await this.startTriggerPipeline();
             this._prescriptsExitCode = 0; // NOTE: so that `this.finished` will implicitly be set to true
