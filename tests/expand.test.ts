@@ -62,6 +62,35 @@ test.concurrent("expandVariables stays fast with thousands of variables", () => 
     expect(performance.now() - started).toBeLessThan(2000);
 });
 
+test.concurrent("reference finds a circular chain across jobs", () => {
+    const gitlabData = {
+        "job-a": {script: [{referenceData: ["job-b", "script"]}]},
+        "job-b": {script: [{referenceData: ["job-a", "script"]}]},
+    };
+    expect(() => DataExpander.reference(gitlabData, gitlabData)).toThrow("!reference circular chain detected [job-a,script]");
+});
+
+test.concurrent("reference accepts data that several references share", () => {
+    const gitlabData: any = {
+        ".shared": {script: ["echo shared"]},
+        "job-a": {script: {referenceData: [".shared", "script"]}, after_script: {referenceData: [".shared", "script"]}},
+    };
+    DataExpander.reference(gitlabData, gitlabData);
+    expect(gitlabData["job-a"]).toEqual({script: ["echo shared"], after_script: ["echo shared"]});
+});
+
+test.concurrent("reference stays fast with thousands of jobs", () => {
+    const gitlabData: any = {".rules": {rules: Array.from({length: 50}, (_, i) => ({if: `$V${i}`, variables: {A: "a"}}))}};
+    for (let i = 0; i < 3000; i++) {
+        gitlabData[`job-${i}`] = {script: ["echo"], rules: {referenceData: [".rules", "rules"]}, variables: {V: `${i}`}};
+    }
+    const started = performance.now();
+    DataExpander.reference(gitlabData, gitlabData);
+    expect(gitlabData["job-1"].rules).toHaveLength(50);
+    // Serializing the whole data after every key took tens of seconds here.
+    expect(performance.now() - started).toBeLessThan(2000);
+});
+
 test.concurrent("Expand null", () => {
     const expanded = expandText(null, {});
     expect(expanded).toBe(null);

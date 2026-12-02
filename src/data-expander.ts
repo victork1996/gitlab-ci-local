@@ -54,12 +54,13 @@ export function reference (gitlabData: any, recurseData: any) {
             } else {
                 recurseData[key] = getSubDataByReference(gitlabData, value.referenceData);
             }
+            // Only a substitution can close a loop, and that loop runs through recurseData, so checking here
+            // finds every chain. Checking after every key made GitLab's own pipeline spend 13 s here.
+            if (hasCircularChain(recurseData)) {
+                throw new ConfigError(`!reference circular chain detected [${value.referenceData}]`, {reference: value.referenceData});
+            }
         } else if (typeof value === "object") {
             reference(gitlabData, value);
-        }
-
-        if (hasCircularChain(recurseData)) {
-            throw new ConfigError(`!reference circular chain detected [${value.referenceData}]`, {reference: value.referenceData ?? []});
         }
     }
 }
@@ -73,15 +74,16 @@ const getSubDataByReference = (gitlabData: any, referenceData: string[]) => {
     return gitlabSubData;
 };
 
-function hasCircularChain (data: any) {
-    try {
-        JSON.stringify(data);
-    } catch (e) {
-        if (e instanceof TypeError && (e.message.startsWith("Converting circular structure") || e.message.includes("cyclic structures"))) {
-            return true;
-        }
-    }
-    return false;
+// Whether `data` reaches one of its own ancestors. Data shared between branches (YAML anchors, earlier
+// references) is walked once, so the cost stays linear in the size of the data.
+function hasCircularChain (data: any, ancestors = new Set<object>(), finished = new Set<object>()): boolean {
+    if (data === null || typeof data !== "object" || finished.has(data)) return false;
+    if (ancestors.has(data)) return true;
+    ancestors.add(data);
+    const circular = Object.values(data).some((child) => hasCircularChain(child, ancestors, finished));
+    ancestors.delete(data);
+    finished.add(data);
+    return circular;
 }
 
 /**
