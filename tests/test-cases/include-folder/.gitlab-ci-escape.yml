@@ -1,0 +1,4 @@
+---
+include:
+  - project: group/templates
+    file: ../build.yml

@@ -220,6 +220,18 @@ export class Argv {
     /** The engine for each container OS, from --container-host os=host (see windows-container.ts). */
     get containerHosts (): {[os: string]: string} { return parseContainerHosts(this.getStringArray("containerHost")); }
 
+    /** Local folders projects are read from, from --include-folder project=folder (see parser-includes.ts). */
+    get includeFolders (): {[project: string]: string} {
+        const result: {[project: string]: string} = {};
+        const values = this.map.get("includeFolder") ?? [];
+        // Each value is one mapping: a folder path may hold spaces.
+        for (const value of (Array.isArray(values) ? values : [values]).map(String)) {
+            const at = value.indexOf("=");
+            if (at > 0 && at < value.length - 1) result[value.slice(0, at).replace(/^\/+|\/+$/g, "")] = value.slice(at + 1);
+        }
+        return result;
+    }
+
     get network (): string[] { return this.getStringArray("network"); }
 
     get extraHost (): string[] { return this.getStringArray("extraHost"); }

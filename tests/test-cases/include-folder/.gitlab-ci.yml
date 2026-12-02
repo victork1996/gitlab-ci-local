@@ -1,0 +1,6 @@
+---
+include:
+  - project: group/templates
+    ref: v9
+    file: /build.yml
+  - component: gitlab.com/group/templates/deploy@~latest

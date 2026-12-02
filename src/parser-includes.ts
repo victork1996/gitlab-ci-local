@@ -86,6 +86,17 @@ export class ParserIncludes {
         }
     }
 
+    /** The local folder --include-folder maps a project to: read as it is on disk, whatever the ref, and never fetched into. */
+    private static includeFolder (opts: ParserIncludesInitOptions, project: string): string | null {
+        const folder = opts.argv.includeFolders[project.replace(/^\/+|\/+$/g, "")];
+        return folder ? path.resolve(opts.cwd, folder) : null;
+    }
+
+    /** Where a project's files are read from at a ref: its local folder, or the runner's fetched copy. */
+    private static projectDir (opts: ParserIncludesInitOptions, project: string, ref: string): string {
+        return this.includeFolder(opts, project) ?? `${opts.cwd}/${opts.stateDir}/includes/${opts.gitData.remote.host}/${project}/${ref}`;
+    }
+
     private static includePath (index: number, value: any): (string | number)[] {
         return ["include", index, ["local", "project", "component", "template", "remote"].find(key => value[key]) ?? ""];
     }
@@ -136,7 +147,7 @@ export class ParserIncludes {
             } else if (value["component"]) {
                 const component = this.parseIncludeComponent(value["component"], gitData);
                 promises.push((async () => {
-                    if (!component.isLocal) {
+                    if (!component.isLocal && !this.includeFolder(opts, component.projectPath)) {
                         await this.downloadIncludeComponent(opts, component.projectPath, component.effectiveRef, component.componentPath);
                     }
                     componentParseCache.set(index, component);
@@ -172,11 +183,13 @@ export class ParserIncludes {
             } else if (value["project"]) {
                 for (const fileValue of Array.isArray(value["file"]) ? value["file"] : [value["file"]]) {
                     const mergedInputs = {...value.inputs, ...globalInputs};
-                    const includeDir = `${cwd}/${stateDir}/includes/${gitData.remote.host}/${value["project"]}/${value["ref"] || "HEAD"}`;
+                    const includeDir = this.projectDir(opts, value["project"], value["ref"] || "HEAD");
                     const normalizedFile = fileValue.replace(/^\/+/, "");
                     const matches = globbySync(normalizedFile, {cwd: includeDir, absolute: true}).sort((a, b) => Number(a > b) - Number(a < b));
                     const filePaths = matches.length > 0 ? matches : [`${includeDir}/${normalizedFile}`];
                     for (const filePath of filePaths) {
+                        const relativePath = path.relative(includeDir, filePath);
+                        assert(!relativePath.startsWith("..") && !path.isAbsolute(relativePath), `Include file path escapes the project: ${normalizedFile}`);
                         const fileDoc = await Parser.loadYaml(filePath, {inputs: mergedInputs, skipInputValidation: argv.skipInputValidation}, expandVariables, writeStreams);
                         // Expand local includes inside a "project"-like include
                         fileDoc["include"] = this.expandInnerLocalIncludes(fileDoc["include"], value["project"], value["ref"], opts);
@@ -193,7 +206,9 @@ export class ParserIncludes {
                 for (const f of files) {
                     let searchPath = `${cwd}/${f}`;
                     if (!component.isLocal) {
-                        searchPath = `${cwd}/${stateDir}/includes/${gitData.remote.host}/${component.projectPath}/${component.effectiveRef}/${f}`;
+                        // A mapped folder is read whatever the version, so the version is never looked up.
+                        const folder = this.includeFolder(opts, component.projectPath);
+                        searchPath = `${folder ?? this.projectDir(opts, component.projectPath, component.effectiveRef)}/${f}`;
                     }
                     if (fs.existsSync(searchPath)) {
                         file = searchPath;
@@ -210,7 +225,8 @@ export class ParserIncludes {
                 const fileDoc = await Parser.loadYaml(file, {inputs: mergedInputs, component, skipInputValidation: argv.skipInputValidation}, expandVariables, writeStreams);
                 if (!component.isLocal) {
                     // Expand local includes inside to a "project"-like include
-                    fileDoc["include"] = this.expandInnerLocalIncludes(fileDoc["include"], component.projectPath, component.effectiveRef, opts);
+                    const ref = this.includeFolder(opts, component.projectPath) ? component.reference : component.effectiveRef;
+                    fileDoc["include"] = this.expandInnerLocalIncludes(fileDoc["include"], component.projectPath, ref, opts);
                 }
                 includeDatas = includeDatas.concat(await this.init(fileDoc, opts));
             } else if (value["template"]) {
@@ -422,6 +438,8 @@ export class ParserIncludes {
         const {cwd, stateDir, gitData, fetchIncludes, writeStreams} = opts;
         const remote = gitData.remote;
         const normalizedFile = file.replace(/^\/+/, "");
+        // A project read from a local folder is never fetched: a missing file is reported when it is read.
+        if (this.includeFolder(opts, project)) return;
         let tmpDir = null;
         try {
             const target = `${stateDir}/includes/${remote.host}/${project}/${ref}`;

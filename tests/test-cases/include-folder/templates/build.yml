@@ -1,0 +1,6 @@
+---
+include:
+  - local: /more/shared.yml
+
+build-job:
+  script: echo build
