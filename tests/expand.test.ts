@@ -1,6 +1,6 @@
 import chalk from "chalk-template";
 import * as DataExpander from "../src/data-expander.js";
-import {expandText} from "../src/expand.js";
+import {expandText, expandVariables} from "../src/expand.js";
 import assert from "assert";
 import {AssertionError} from "assert";
 
@@ -27,6 +27,39 @@ test.concurrent("VAR w. brackets negative", () => {
 test.concurrent("VAR w/ escapes", () => {
     const expanded = expandText("$$VAR $$$VAR $$$$VAR", {VAR: "success"});
     expect(expanded).toBe("$VAR $success $$VAR");
+});
+
+test.concurrent("expandVariables resolves chains in any order", () => {
+    const expanded = expandVariables({C: "${B}/c", B: "$A/b", A: "a"});
+    expect(expanded).toEqual({C: "a/b/c", B: "a/b", A: "a"});
+});
+
+test.concurrent("expandVariables leaves a variable's reference to itself empty", () => {
+    const expanded = expandVariables({PATH_LIKE: "$PATH_LIKE:/bin", OTHER: "$PATH_LIKE"});
+    expect(expanded).toEqual({PATH_LIKE: ":/bin", OTHER: ":/bin"});
+});
+
+test.concurrent("expandVariables keeps escaped dollars for the caller to unescape", () => {
+    const expanded = expandVariables({A: "$$B", B: "b"});
+    expect(expanded).toEqual({A: "$$B", B: "b"});
+});
+
+test.concurrent("expandVariables does not mutate its input", () => {
+    const input = {A: "$B", B: "b"};
+    expandVariables(input);
+    expect(input).toEqual({A: "$B", B: "b"});
+});
+
+test.concurrent("expandVariables stays fast with thousands of variables", () => {
+    const variables: {[key: string]: string} = {};
+    for (let i = 0; i < 3000; i++) {
+        variables[`V${i}`] = i % 5 ? `value-${i}` : `\${V${i - 1}}/x`;
+    }
+    const started = performance.now();
+    const expanded = expandVariables(variables);
+    expect(expanded.V5).toBe("value-4/x");
+    // Copying the map once per variable took tens of seconds here.
+    expect(performance.now() - started).toBeLessThan(2000);
 });
 
 test.concurrent("Expand null", () => {

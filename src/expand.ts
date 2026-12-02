@@ -37,8 +37,9 @@ export function expandVariables (variables: {[key: string]: string}) {
         assert(i < 100, "Recursive variable expansion reached 100 iterations");
         expandedAnyVariables = false;
         for (const [k, v] of Object.entries(_variables)) {
-            const envsWithoutSelf = {..._variables};
-            delete envsWithoutSelf[k];
+            // A variable never expands itself. The lookup reads the live values instead of a copy without
+            // `k`: `_variables[k]` changes only after its replace finishes, so the values read are the same,
+            // and a copy per variable made pipelines with hundreds of variables take minutes.
             // If the $$'s are converted to single $'s now, then the next
             // iteration, they might be interpreted as _variables, even
             // though they were *explicitly* escaped. To work around this,
@@ -46,7 +47,7 @@ export function expandVariables (variables: {[key: string]: string}) {
             // the very end.
             _variables[k] = expandTextWith(v, {
                 unescape: "$$",
-                variable: (name) => envsWithoutSelf[name] ?? "",
+                variable: (name) => (name === k ? "" : _variables[name] ?? ""),
             });
             expandedAnyVariables ||= _variables[k] !== v;
         }
