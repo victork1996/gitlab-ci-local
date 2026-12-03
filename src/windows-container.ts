@@ -50,10 +50,23 @@ export function psQuote (value: string): string {
     return `'${value.replaceAll("'", "''")}'`;
 }
 
+// GitLab's PowerShell shell sets each job variable as a PowerShell variable too, so scripts can
+// write `$NAME` as well as `$env:NAME`. The values are read from the container's environment, so
+// the script file holds none of them. Names PowerShell keeps read-only (HOME, PID…) are skipped.
+function powershellVariables (variableNames: string[]): string {
+    if (variableNames.length === 0) return "";
+    const names = variableNames.map(psQuote).join(", ");
+    let cmd = `foreach ($gclVariableName in @(${names})) {\r\n`;
+    cmd += "    try { Set-Variable -Name $gclVariableName -Value ([Environment]::GetEnvironmentVariable($gclVariableName)) } catch {}\r\n";
+    cmd += "}\r\n";
+    cmd += "Remove-Variable gclVariableName\r\n";
+    return cmd;
+}
+
 // The script a job container runs. Each command is echoed with the prompt placeholder (the runner
 // prints it as `$ command`), and the script stops at the first failing command with its exit code,
 // as GitLab's PowerShell shell does.
-export function powershellJobScript (scripts: string[], {projectDir, promptPlaceholder, jobStatus}: {projectDir: string; promptPlaceholder: string; jobStatus?: string}): string {
+export function powershellJobScript (scripts: string[], {projectDir, promptPlaceholder, jobStatus, variableNames = []}: {projectDir: string; promptPlaceholder: string; jobStatus?: string; variableNames?: string[]}): string {
     let cmd = "$ErrorActionPreference = 'Stop'\r\n";
     cmd += "$ProgressPreference = 'SilentlyContinue'\r\n";
     cmd += "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\r\n";
@@ -62,6 +75,7 @@ export function powershellJobScript (scripts: string[], {projectDir, promptPlace
         // after_script sees the job's result, as on GitLab.
         cmd += `$env:CI_JOB_STATUS = ${psQuote(jobStatus)}\r\n`;
     }
+    cmd += powershellVariables(variableNames);
     for (const script of scripts) {
         const lines = script.split(/\r?\n/);
         const collapsed = lines.length > 1 ? " # collapsed multi-line command" : "";

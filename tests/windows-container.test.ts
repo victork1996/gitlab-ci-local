@@ -113,6 +113,22 @@ describe.runIf(process.platform === "win32")("generated PowerShell", () => {
         expect(result.stdout).toContain("status=failed ünïcode");
     });
 
+    test("job variables are PowerShell variables too, as on GitLab", () => {
+        const script = powershellJobScript([
+            "Write-Output \"file=[$FILE] args=[$ARGS] quote=[$QUOTE]\"",
+            "Write-Output \"home=[$($HOME -ne $null)]\"",
+        ], {projectDir: dir, promptPlaceholder: "<p>", variableNames: ["FILE", "ARGS", "QUOTE", "HOME"]});
+        expect(script).not.toContain("hello.py");
+        const file = path.join(dir, "script.ps1");
+        fs.writeFileSync(file, UTF8_BOM + script, "utf-8");
+        const stdout = execFileSync(POWERSHELL[0], [...POWERSHELL.slice(1), "-File", file], {
+            encoding: "utf8",
+            env: {...process.env, FILE: "hello.py", ARGS: "", QUOTE: "it's $x", HOME: "C:\\elsewhere"},
+        });
+        expect(stdout).toContain("file=[hello.py] args=[] quote=[it's $x]");
+        expect(stdout).toContain("home=[True]");
+    });
+
     test("multi-line commands are echoed once, collapsed", () => {
         const result = run(powershellJobScript(["$a = 1\nWrite-Output \"a=$a\""], {projectDir: dir, promptPlaceholder: "<p>"}));
         expect(result.stdout).toContain("<p> $a = 1 # collapsed multi-line command");

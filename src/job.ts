@@ -1371,7 +1371,7 @@ If you know what you're doing and would like to suppress this warning, use one o
         if (this._containerId) this.announceStep("starting container");
 
         if (windows) {
-            const windowsScript = powershellJobScript(scripts, {projectDir: this.ciProjectDir, promptPlaceholder: GCL_SHELL_PROMPT_PLACEHOLDER, jobStatus: expanded["CI_JOB_STATUS"]});
+            const windowsScript = powershellJobScript(scripts, {projectDir: this.ciProjectDir, promptPlaceholder: GCL_SHELL_PROMPT_PLACEHOLDER, jobStatus: expanded["CI_JOB_STATUS"], variableNames: Object.keys(expanded)});
             const windowsScriptFile = `${cwd}/${stateDir}/scripts/${windowsScriptName}`;
             await fs.outputFile(windowsScriptFile, UTF8_BOM + windowsScript, "utf-8");
             this._filesToRm.push(windowsScriptFile);
